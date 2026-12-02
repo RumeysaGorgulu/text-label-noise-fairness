@@ -5,3 +5,6 @@ data/
 .ipynb_checkpoints/
 .DS_Store
 Thumbs.db
+data_llm/
+data_pilot/
+llm_labels/__pycache__/
