@@ -4,6 +4,8 @@
 
 This project extends my [data-quality stress test](https://github.com/RumeysaGorgulu/data-quality-stress-test) from tabular data to text and fine-tuned transformers. It tests whether the harm comes from *which* labels are wrong, using two control conditions that change the same number of labels.
 
+> **Follow-up study in progress:** [`llm_labels/`](llm_labels/) replaces the hand-injected errors with labels from real LLMs, asking whether classifiers trained on LLM labels carry a hidden fairness cost.
+
 ## Design
 
 - **Data:** [CivilComments-WILDS](https://huggingface.co/datasets/pietrolesci/civilcomments-wilds) (Borkan et al., 2019; Koh et al., 2021). The task is to predict whether a comment is toxic.
