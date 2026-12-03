@@ -1,36 +1,22 @@
 """
-Step 1b: label the comment pool with an LLM.
+Label the comment pool with an LLM.
 
-Each comment is sent to the model with one of two prompts and the reply is parsed
-into a binary label (1 = toxic, 0 = not toxic). Raw replies are always saved so
-parsing can be audited by hand.
+Each comment is sent to a model running in Ollama and the reply is turned into
+1 (toxic) or 0 (not toxic). The raw reply is saved too, so the parsing can be checked.
 
-Prompts
-  plain       "Is this comment toxic?"
-  definition  same question plus the definition of toxicity used to collect the
-              human labels ("rude, disrespectful, or unreasonable ... likely to make
-              someone leave a discussion")
+Two prompts:
+  plain       just asks whether the comment is toxic
+  definition  adds the toxicity definition used for the human labels
 
-Backends
-  ollama      local models through Ollama (http://localhost:11434), e.g. llama3.1:8b
-  mock        random labels, no model needed; only for testing the pipeline
-
-Resumable: rows already in the output CSV are skipped, so an interrupted run can be
-continued by running the same command again.
+If the run stops, start it again with the same command and it skips what is done.
+--backend mock gives random answers and is only for testing the code.
 
 Usage
 -----
-    # pilot: 200 comments, one model, one prompt (about 5-15 minutes on a laptop)
-    python llm_labels/label_with_llm.py --data data_pilot/train_pool.parquet \
-        --model llama3.1:8b --prompt definition --limit 200
-
-    # full run
     python llm_labels/label_with_llm.py --model llama3.1:8b --prompt definition
-    python llm_labels/label_with_llm.py --model qwen2.5:7b  --prompt definition
-    python llm_labels/label_with_llm.py --model mistral:7b  --prompt definition
+    python llm_labels/label_with_llm.py --data data_pilot/train_pool.parquet --model llama3.1:8b --limit 200
 
 Output: llm_labels/outputs/<model>__<prompt>.csv
-  id, llm_label (1/0, empty if unparsed), raw_reply, parse_status, seconds
 """
 
 import argparse
@@ -65,19 +51,16 @@ PROMPTS = {
     ),
 }
 
-MAX_CHARS = 2000  # very long comments are truncated (reported in the output)
+MAX_CHARS = 2000  # longer comments are cut (marked in the output)
 
 
-# ---------------------------------------------------------------------------
-# Parsing
-# ---------------------------------------------------------------------------
 def parse_reply(reply):
     """Return (label, status). label is 1, 0 or None."""
     r = reply.strip().lower()
-    # standalone 0 / 1 only: not part of "10", "0.5", "101" ...
+    # only a standalone 0 or 1, not part of "10" or "0.5"
     token = r"(?<![\w.])([01])(?!\w|\.\d)"
     digits = set(re.findall(token, r))
-    if len(digits) > 1:                      # e.g. "0 or 1": ambiguous
+    if len(digits) > 1:  # e.g. "0 or 1"
         return None, "unparsed"
     if re.match(r"^\W*" + token, r):
         return int(digits.pop()), "digit"
@@ -94,9 +77,6 @@ def parse_reply(reply):
     return None, "unparsed"
 
 
-# ---------------------------------------------------------------------------
-# Backends
-# ---------------------------------------------------------------------------
 def ask_ollama(model, prompt, host, timeout):
     body = json.dumps({
         "model": model,
@@ -117,7 +97,6 @@ def ask_mock(model, prompt, host, timeout):
 BACKENDS = {"ollama": ask_ollama, "mock": ask_mock}
 
 
-# ---------------------------------------------------------------------------
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", default="data_llm/train_pool.parquet")
@@ -160,7 +139,7 @@ def main():
                 try:
                     reply = ask(args.model, prompt, args.host, args.timeout)
                     break
-                except Exception as e:  # network hiccup or model reload
+                except Exception as e:  # e.g. Ollama still loading the model
                     if attempt == 2:
                         reply = f"ERROR: {e}"
                     time.sleep(2)

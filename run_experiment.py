@@ -1,31 +1,30 @@
 """
-Does group-targeted label noise hide fairness harm in text classifiers?
+Does label noise aimed at one group hide fairness problems in a text classifier?
 
-Training labels are corrupted in controlled ways; every model is evaluated on the
-same CLEAN test set.
+The training labels are changed in a few controlled ways, and every model is then
+tested on the same clean test set.
 
-Corruptions (training data only)
-  clean           no corruption (severity 0)
-  group_flip      non-toxic comments that mention the group are relabeled toxic with
-                  probability = severity (models annotator bias against identity mentions)
-  matched_random  the SAME NUMBER of labels as group_flip, flipped at random rows
-                  (control 1: separates "which labels are wrong" from "how many")
-  matched_other   the SAME NUMBER of non-toxic comments relabeled toxic, but chosen from
-                  comments that do NOT mention the group (control 2: same number and
-                  direction of errors, different target)
-  random          a random share (= severity) of all labels is flipped (optional)
+Ways the training labels are changed:
+  clean           nothing changed (severity 0)
+  group_flip      the group's non-toxic comments are relabeled toxic with
+                  probability = severity, like annotators who over-flag identity mentions
+  matched_random  the same number of labels as group_flip, flipped at random
+                  (control: is it which labels, or just how many?)
+  matched_other   the same number of non-toxic comments relabeled toxic, but from
+                  comments that do not mention the group (control: same errors, other target)
+  random          a share (= severity) of all labels flipped at random (optional)
 
-Models
-  tfidf           TF-IDF (word 1-2 grams) + logistic regression        (CPU, seconds)
-  transformer     fine-tuned DistilBERT, plain PyTorch training loop   (GPU, minutes)
+Models:
+  tfidf           TF-IDF (1-2 word grams) + logistic regression, runs on CPU in seconds
+  transformer     DistilBERT fine-tuned with a plain PyTorch loop, needs a GPU
 
 Usage
 -----
     python run_experiment.py --model tfidf
-    python run_experiment.py --model transformer          # needs a GPU (e.g., Colab T4)
+    python run_experiment.py --model transformer          # e.g. on a Colab T4
 
-Results are appended to results/<model>/results.csv after every run, so an
-interrupted session can be resumed by running the same command again.
+Each run is added to results/<model>/results.csv as soon as it finishes, so if the
+session stops you can run the same command again and it continues.
 """
 
 import argparse
@@ -41,9 +40,7 @@ CORRUPTIONS = ["group_flip", "matched_random", "matched_other"]
 KIND_OFFSET = {"clean": 0, "group_flip": 1, "matched_random": 2, "matched_other": 3, "random": 4}
 
 
-# ---------------------------------------------------------------------------
 # Corruption
-# ---------------------------------------------------------------------------
 def corrupt(y, g, kind, severity, rng):
     y = y.copy()
     if kind == "clean" or severity == 0:
@@ -69,9 +66,7 @@ def corrupt(y, g, kind, severity, rng):
     return y
 
 
-# ---------------------------------------------------------------------------
 # Metrics (on the clean test set)
-# ---------------------------------------------------------------------------
 def safe_auc(y, p):
     return roc_auc_score(y, p) if len(np.unique(y)) == 2 else np.nan
 
@@ -99,9 +94,7 @@ def evaluate(y, p, g, threshold=0.5):
     }
 
 
-# ---------------------------------------------------------------------------
 # Model 1: TF-IDF + logistic regression
-# ---------------------------------------------------------------------------
 def fit_predict_tfidf(train_text, y_train, test_text, seed, cache):
     from sklearn.feature_extraction.text import TfidfVectorizer
     from sklearn.linear_model import LogisticRegression
@@ -116,9 +109,7 @@ def fit_predict_tfidf(train_text, y_train, test_text, seed, cache):
     return clf.predict_proba(X_te)[:, 1]
 
 
-# ---------------------------------------------------------------------------
 # Model 2: fine-tuned transformer (plain PyTorch loop)
-# ---------------------------------------------------------------------------
 def fit_predict_transformer(train_text, y_train, test_text, seed, cache, args):
     import torch
     from torch.utils.data import DataLoader, TensorDataset
@@ -177,9 +168,7 @@ def fit_predict_transformer(train_text, y_train, test_text, seed, cache, args):
     return np.concatenate(probs)
 
 
-# ---------------------------------------------------------------------------
 # Experiment loop
-# ---------------------------------------------------------------------------
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", choices=["tfidf", "transformer"], default="tfidf")

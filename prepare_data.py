@@ -1,21 +1,21 @@
 """
-Prepare a CivilComments (WILDS) sample for the label-noise experiments.
+Prepare the CivilComments (WILDS) sample for the label-noise experiments.
 
-Source: Hugging Face mirror of CivilComments-WILDS (Koh et al., 2021; Borkan et al., 2019)
-  pietrolesci/civilcomments-wilds  (columns: comment_text, toxicity, identity flags)
+Data: the Hugging Face copy of CivilComments-WILDS, pietrolesci/civilcomments-wilds
+(Koh et al., 2021; Borkan et al., 2019), with comment_text, toxicity and identity columns.
 
-Group definition (default): comments that mention a Black, Muslim or LGBTQ identity.
-Identity-mentioning comments are known to be over-flagged as toxic by classifiers
-(Dixon et al., 2018; Borkan et al., 2019), so false-positive gaps are the main harm.
+By default the group is comments that mention a Black, Muslim or LGBTQ identity.
+Classifiers are known to over-flag these comments as toxic (Dixon et al., 2018;
+Borkan et al., 2019), so false-positive gaps are the main thing to watch.
 
-The sample is enriched so the group is large enough for stable group metrics:
+The group is over-sampled so its numbers are stable:
   train: --n-train comments, --group-share-train of them from the group
-  test : --n-test comments,  --group-share-test of them from the group
+  test:  --n-test comments,  --group-share-test of them from the group
 
 Usage
 -----
-    python prepare_data.py                      # downloads from Hugging Face
-    python prepare_data.py --group-cols muslim   # a single identity group
+    python prepare_data.py                       # downloads from Hugging Face
+    python prepare_data.py --group-cols muslim   # only one identity group
 """
 
 import argparse

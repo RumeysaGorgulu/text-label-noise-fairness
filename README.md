@@ -1,88 +1,84 @@
-# Which Labels Are Wrong Matters: Group-Targeted Label Noise in Toxicity Classifiers
+# Which labels are wrong matters: group-targeted label noise in toxicity classifiers
 
-**Question:** Human annotators sometimes label harmless comments that mention an identity group (e.g., "As a Muslim, I…") as toxic. If a small share of training labels carries this kind of bias, does the classifier inherit it, and would standard accuracy metrics notice?
+Annotators sometimes mark harmless comments as toxic just because they mention an identity group ("As a Muslim, I..."). I wanted to know what happens when a small share of the training labels has this kind of bias. Does the classifier pick it up, and would the usual accuracy numbers show it?
 
-This project extends my [data-quality stress test](https://github.com/RumeysaGorgulu/data-quality-stress-test) from tabular data to text and fine-tuned transformers. It tests whether the harm comes from *which* labels are wrong, using two control conditions that change the same number of labels.
+This project continues my [data-quality stress test](https://github.com/RumeysaGorgulu/data-quality-stress-test), moving from tabular data to text and a fine-tuned transformer. The main idea is to compare errors that fall on one group with the same number of errors placed elsewhere, so the effect of *which* labels are wrong can be separated from *how many* are wrong.
 
-> **Follow-up study in progress:** [`llm_labels/`](llm_labels/) replaces the hand-injected errors with labels from real LLMs, asking whether classifiers trained on LLM labels carry a hidden fairness cost.
+There is a follow-up in progress in [`llm_labels/`](llm_labels/), where the label errors come from real LLM labelers instead of being added by hand.
 
-## Design
+## Setup
 
-- **Data:** [CivilComments-WILDS](https://huggingface.co/datasets/pietrolesci/civilcomments-wilds) (Borkan et al., 2019; Koh et al., 2021). The task is to predict whether a comment is toxic.
-  - Labels and identity flags in this version of the dataset are already binary (0/1).
-- **Group:** comments that mention a Black, Muslim or LGBTQ identity
-- **Sample:**
-  - 20,000 training comments (30% from the group)
-  - 8,000 test comments (50% from the group)
-  - The group is over-sampled so that group-level metrics are stable
-- **Training labels are corrupted; every model is tested on the same clean test set.**
+The data is [CivilComments-WILDS](https://huggingface.co/datasets/pietrolesci/civilcomments-wilds) (Borkan et al., 2019; Koh et al., 2021), and the task is to predict whether a comment is toxic. In this version of the dataset the labels and identity flags are already 0/1.
+
+The group is comments that mention a Black, Muslim or LGBTQ identity. I used 20,000 training comments (30% from the group) and 8,000 test comments (50% from the group). The group is over-sampled so its metrics are stable.
+
+Only the training labels are changed. Every model is tested on the same clean test set. There are three conditions:
 
 | Condition | What happens to the training labels |
 |---|---|
-| **Group-targeted** | A share (= severity) of the group's non-toxic comments are relabeled toxic |
-| Control 1: matched random | The **same number** of labels flipped at random rows, in either direction |
-| Control 2: matched other | The **same number** of non-toxic comments relabeled toxic, chosen from comments that do **not** mention the group |
+| Group-targeted | a share of the group's non-toxic comments (the severity) is relabeled toxic |
+| Matched random (control) | the same number of labels is flipped at random, in either direction |
+| Matched other (control) | the same number of non-toxic comments is relabeled toxic, but from comments that do not mention the group |
 
-Control 2 keeps the number and direction of errors identical, so any difference from the group-targeted condition comes only from *who* the errors fall on.
+The second control keeps both the number and the direction of the errors the same, so any difference from the group-targeted condition comes from who the errors fall on.
 
-- **Severity:** 0, 0.1, 0.2, 0.3, 0.4
-- **Models:**
-  - TF-IDF + logistic regression (baseline)
-  - **DistilBERT**, fine-tuned for 1 epoch with a plain PyTorch training loop: AdamW, linear warmup, mixed precision
-- **Seeds:** 3
-- **Metrics:**
-  - Overall AUC and accuracy
-  - **FPR gap:** false-positive rate on the group's non-toxic comments minus the rate on other non-toxic comments
-  - **BPSN AUC** (Borkan et al., 2019): a fairness metric for this dataset; low values mean the group's non-toxic comments score higher than other toxic comments
+Other details:
+
+- Severity: 0, 0.1, 0.2, 0.3, 0.4
+- Models: TF-IDF + logistic regression as a baseline, and DistilBERT fine-tuned for one epoch (plain PyTorch loop with AdamW, linear warmup and mixed precision)
+- 3 seeds
+- Metrics: overall AUC and accuracy; the FPR gap, which is the false-positive rate on the group's non-toxic comments minus the rate on other non-toxic comments; and BPSN AUC (Borkan et al., 2019), where low values mean the group's harmless comments get higher scores than other toxic comments
 
 ## Results
 
-At the highest severity, 40% of the group's non-toxic training comments were relabeled toxic, which is **8.9% of all training labels**. Each control changes the same 8.9%. Means over 3 seeds; full numbers in [`results/summary.md`](results/summary.md).
+At the highest severity, 40% of the group's non-toxic training comments were relabeled toxic. That is 8.9% of all training labels, and each control changes the same 8.9%. The table shows means over 3 seeds; the full numbers are in [`results/summary.md`](results/summary.md).
 
 | Model | Training labels | AUC | FPR gap | BPSN AUC |
 |---|---|---|---|---|
 | TF-IDF + LR | Clean | 0.818 | 0.039 | 0.625 |
-| | **Group-targeted** | 0.784 | **0.298** | **0.345** |
+| | Group-targeted | 0.784 | 0.298 | 0.345 |
 | | Matched random | 0.776 | 0.051 | 0.609 |
 | | Matched other | 0.763 | 0.024 | 0.736 |
 | DistilBERT | Clean | 0.882 | 0.051 | 0.783 |
-| | **Group-targeted** | 0.857 | **0.439** | **0.532** |
+| | Group-targeted | 0.857 | 0.439 | 0.532 |
 | | Matched random | 0.872 | 0.051 | 0.761 |
 | | Matched other | 0.859 | 0.027 | 0.861 |
 
 ![Results](results/fig_results.png)
 
-*Red: group-targeted errors. Blue and green: the same number of errors placed at random or on other comments. Shaded bands show ± 1 SD across seeds.*
+*Red is the group-targeted condition; blue and green are the two controls with the same number of errors. Shaded bands show ± 1 SD across seeds.*
 
-**Key findings**
-- **Which labels are wrong matters more than how many.** Relabeling 40% of the group's non-toxic comments (8.9% of all training labels) raised DistilBERT's FPR gap from 0.05 to 0.44: the model flagged the group's harmless comments as toxic far more often than other harmless comments. The same number of random flips left the gap unchanged (0.05), and the same number of errors placed on other comments slightly lowered it (0.03).
-- **Overall AUC does not reveal the harm.** DistilBERT's AUC fell by about the same amount under group-targeted errors (0.882 → 0.857) as under errors on other comments (→ 0.859), although only the first created a fairness gap. For TF-IDF, the group-targeted condition even had the *highest* AUC of the three corrupted conditions. The subgroup metrics (FPR gap, BPSN AUC) are what detect it.
-- **DistilBERT reached a larger gap than TF-IDF in this setup.** It starts fairer (BPSN AUC 0.78 vs. 0.63) but reaches a larger FPR gap under group-targeted errors (0.44 vs. 0.30). With 3 seeds and wide variation at the highest severity (0.35–0.54), this difference is suggestive rather than established.
-- **Note on accuracy:** accuracy did drop under group-targeted errors (DistilBERT 0.866 → 0.774). This is partly because the test set is enriched to 50% group comments; in data with the natural group share, the drop would be smaller.
+What I found:
 
-## Run it
+- Which labels are wrong mattered more than how many. Relabeling 40% of the group's non-toxic comments (8.9% of all labels) raised DistilBERT's FPR gap from 0.05 to 0.44, so the model flagged the group's harmless comments much more often than other harmless comments. The same number of random flips left the gap at 0.05, and putting the same errors on other comments lowered it slightly, to 0.03.
+- Overall AUC did not show the problem. DistilBERT's AUC dropped about the same amount with group-targeted errors (0.882 to 0.857) as with errors on other comments (0.859), even though only the first created a fairness gap. For TF-IDF, the group-targeted condition actually had the highest AUC of the three corrupted conditions. Only the group-level metrics (FPR gap, BPSN AUC) caught it.
+- DistilBERT ended up with a larger gap than TF-IDF. It starts out fairer (BPSN AUC 0.78 vs. 0.63) but reaches a bigger FPR gap under group-targeted errors (0.44 vs. 0.30). With only 3 seeds and a wide spread at the highest severity (0.35 to 0.54), I see this as a hint rather than a result.
+- Accuracy did fall under group-targeted errors (DistilBERT 0.866 to 0.774). Part of this is because the test set is 50% group comments; with the natural group share the drop would be smaller.
 
-**Colab (recommended, free GPU):** open `colab_run.ipynb` in Google Colab, choose a T4 GPU and run all cells. Results are saved to Google Drive, so the run can resume after a disconnect.
+## Running it
 
-**Locally:**
+The easiest way is Colab, which has a free GPU: open `colab_run.ipynb`, pick a T4 GPU and run all cells. Results are saved to Google Drive, so the run can pick up again after a disconnect.
+
+To run it locally:
+
 ```bash
 pip install -r requirements.txt
 python prepare_data.py
 python run_experiment.py --model tfidf
-python run_experiment.py --model transformer     # GPU recommended
+python run_experiment.py --model transformer     # a GPU helps
 python plot_results.py --inp results/tfidf/results.csv results/transformer/results.csv
 ```
 
 ## Limitations
 
-- Synthetic corruption: real annotator bias is not random within the group, and it may depend on dialect or wording (Sap et al., 2019).
-- The group is a combination of three identities. Effects may differ for each one; use `--group-cols` to run a single identity.
-- One dataset, two model families and a fixed 0.5 decision threshold
-- Enriched sample: group shares differ from the natural data, so absolute rates are not population estimates
-- 3 seeds give a rough sense of variability, not formal tests.
-- The train/test sample is drawn once; the 3 seeds vary only label corruption and model training, so the ± 1 SD bands understate total variability.
+- The corruption is synthetic. Real annotator bias is not random within a group and may depend on dialect or wording (Sap et al., 2019).
+- The group combines three identities, and the effect may differ for each. `--group-cols` runs a single identity.
+- One dataset, two model families and a fixed 0.5 threshold.
+- The sample is enriched, so group shares differ from the natural data and absolute rates are not population estimates.
+- 3 seeds give a rough sense of the variation, not formal tests.
+- The train/test sample is drawn once; the seeds only change the label corruption and model training, so the ± 1 SD bands understate the total variation.
 
-## Related work
+## References
 
 - Borkan, D., Dixon, L., Sorensen, J., Thain, N., & Vasserman, L. (2019). Nuanced metrics for measuring unintended bias with real data for text classification. *WWW Companion.*
 - Dixon, L., Li, J., Sorensen, J., Thain, N., & Vasserman, L. (2018). Measuring and mitigating unintended bias in text classification. *AIES.*

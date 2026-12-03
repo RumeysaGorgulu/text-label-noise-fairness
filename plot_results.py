@@ -1,4 +1,4 @@
-"""Turn results/<model>/results.csv files into figures and a Markdown summary.
+"""Make the figure and the Markdown summary from results/<model>/results.csv.
 
     python plot_results.py --inp results/tfidf/results.csv results/transformer/results.csv
 """

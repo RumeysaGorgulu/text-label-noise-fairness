@@ -1,20 +1,13 @@
 """
-Step 2: how do LLM labels differ from human labels, overall and per identity group?
+Compare LLM labels with human labels, overall and per identity group.
 
-For every labelled file in llm_labels/outputs/ this reports, per subset
-(all comments, comments with no identity mention, and each identity group):
+For each label file in llm_labels/outputs/ it reports the toxic rate, agreement with
+the human labels, the false-positive rate (LLM says toxic, humans did not) and the
+false-negative rate. For each group it also gives the false-positive gap compared with
+comments that mention no group, with a bootstrap confidence interval. A positive gap
+means the LLM over-flags comments about that group.
 
-  llm_toxic_rate   share labelled toxic by the LLM
-  human_toxic_rate share labelled toxic by humans
-  agreement        share where LLM and human labels match
-  fpr              LLM says toxic although humans said not toxic  (over-flagging)
-  fnr              LLM says not toxic although humans said toxic  (under-flagging)
-  fpr_gap          fpr(group) - fpr(no identity), with a 95% bootstrap CI
-
-A positive fpr_gap means the LLM over-flags comments that mention that group more
-than comments that mention no identity: a group-targeted labelling error.
-
-Unparsed replies are excluded and counted separately.
+Replies that could not be parsed are left out and counted.
 
 Usage
 -----
@@ -31,7 +24,7 @@ from sklearn.metrics import cohen_kappa_score
 
 from prepare_sample import IDENTITY_COLS
 
-MIN_N = 30  # subsets smaller than this are reported but flagged
+MIN_N = 30  # groups with fewer human-negative comments get a small_n flag
 
 
 def rates(h, l):
@@ -48,7 +41,6 @@ def rates(h, l):
 
 
 def boot_fpr_gap(h_g, l_g, h_r, l_r, B, rng):
-    """Bootstrap CI for fpr(group) - fpr(reference) using only human-negative rows."""
     lg, lr = l_g[h_g == 0], l_r[h_r == 0]
     if len(lg) < 2 or len(lr) < 2:
         return np.nan, np.nan
