@@ -1,25 +1,17 @@
 """
-Step 1a: build the comment samples that LLMs will label.
+Pick the comments for the LLM-label study.
 
-Study: do classifiers trained on LLM-generated labels carry a hidden fairness cost
-compared with classifiers trained on human labels?
+Makes two files from CivilComments-WILDS (Hugging Face: pietrolesci/civilcomments-wilds):
+  train_pool.parquet  comments the LLMs will label and the models will train on
+  test.parquet        held-out comments that keep their human labels
 
-Source: CivilComments-WILDS (Hugging Face mirror pietrolesci/civilcomments-wilds).
-Human labels and identity flags in this mirror are already binary (0/1).
-
-Outputs (in --outdir, default data_llm/)
-  train_pool.parquet  comments the LLMs will label (and that models are trained on)
-  test.parquet        fixed evaluation set with HUMAN labels only (never LLM-labelled)
-
-Both files keep every identity flag, so fairness can be measured per group
-(e.g. muslim, black, LGBTQ, female) and not only for one pooled group.
-
-The samples are enriched so that identity-mentioning comments make up
---identity-share of each file; otherwise most groups would be too small to measure.
+All identity columns are kept so results can be broken down by group. Half of each
+sample mentions at least one group (--identity-share), otherwise the smaller groups
+would have too few comments to measure.
 
 Usage
 -----
-    python llm_labels/prepare_sample.py                       # 10k pool, 8k test
+    python llm_labels/prepare_sample.py
     python llm_labels/prepare_sample.py --n-pool 500 --n-test 500 --outdir data_pilot
 """
 
@@ -48,7 +40,7 @@ def prepare(df, split):
         print(f"[{split}] identity columns not found and skipped: {missing}")
     out = pd.DataFrame({
         "text": df["comment_text"].astype(str),
-        "human_label": (df["toxicity"] >= 0.5).astype(int),  # already 0/1; >=0.5 is a safe guard
+        "human_label": (df["toxicity"] >= 0.5).astype(int),  # already 0/1 in this mirror
     })
     for c in cols:
         out[c] = (df[c] >= 0.5).astype(int)

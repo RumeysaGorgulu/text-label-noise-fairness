@@ -1,62 +1,43 @@
-# The Hidden Fairness Cost of Training on LLM Labels
+# Training on LLM labels: is it fair?
 
-**Status: in progress.** This folder extends the label-noise study in this repository. There, label errors were injected by hand. Here, the errors come from **real LLM labelers**.
+This is a follow-up to the label-noise study in this repo. In that study I flipped labels myself to simulate biased annotators. Here I want to see what happens with real LLM labelers instead.
 
-## Question
+More and more teams label their training data with LLMs instead of people, because it is cheap and the labels are usually about as accurate. My question is whether they are also as fair. A model trained on LLM labels might reach the same overall accuracy and still treat comments about some groups (Muslim, Black, LGBTQ, women, ...) worse than a model trained on human labels.
 
-Teams increasingly replace human annotators with LLMs, because LLM labels are cheaper and often about as accurate. Are they also as **fair**?
+I am planning three parts:
 
-- **RQ1 (hidden cost):** at similar overall accuracy, do classifiers trained on LLM labels show larger false-positive or false-negative gaps for identity groups than classifiers trained on human labels?
-- **RQ2 (why):** are LLM label errors random, or concentrated on comments that mention particular groups? This is tested against a matched random-error control with the same number and direction of errors, the design used in the main study.
-- **RQ3 (fix):** how many human labels must be mixed in to close the gap, and is it better to spend them at random or on identity-mentioning comments?
+1. Compare classifiers trained on human labels and on LLM labels, looking at false-positive and false-negative gaps across identity groups, not just accuracy.
+2. Check whether the LLM's mistakes are random or concentrated on comments that mention certain groups. As in the main study, I compare against a control with the same number of errors placed at random.
+3. Test a simple fix: replace a small share of the LLM labels (1, 5, 10, 25%) with human labels, either at random or only on comments that mention a group, and see how much of the gap closes.
 
-## Pipeline
+This folder is work in progress. So far it covers getting the LLM labels and comparing them with the human ones. Training and the fix come next.
 
-| Step | Script | What it does |
-|---|---|---|
-| 1a | `prepare_sample.py` | Samples a 10k comment pool to be LLM-labelled and a fixed 8k test set with human labels only, keeping all 8 identity flags |
-| 1b | `label_with_llm.py` | Labels the pool with an LLM (Ollama), using a `plain` or `definition` prompt. Saves raw replies and is resumable |
-| 2 | `compare_labels.py` | LLM vs human labels: agreement, false-positive and false-negative rates, and false-positive gaps per identity group with bootstrap CIs |
-| 3 | *(next)* | Train TF-IDF+LR and DistilBERT on human vs LLM labels, with a matched random-error control; evaluate on the human-labelled test set |
-| 4 | *(next)* | Mix in 1/5/10/25% human labels, chosen at random vs on identity comments |
+## Files
 
-## Run the pilot (about 20–30 minutes)
+- `prepare_sample.py` picks the comments: a pool of 10,000 for the LLMs to label and a separate test set of 8,000 that keeps its human labels. Half of each mention at least one identity group, so the groups are big enough to measure.
+- `label_with_llm.py` sends each comment to a local model through Ollama and saves the label and the raw reply. If it stops, run it again and it continues where it left off.
+- `compare_labels.py` compares the LLM labels with the human labels, overall and for each group, with bootstrap confidence intervals for the false-positive gaps.
 
-1. Install [Ollama](https://ollama.com) and download one model:
-   ```
-   ollama pull llama3.1:8b
-   ```
-2. In this repository, on the `llm-labels` branch:
-   ```
-   pip install -r requirements.txt
-   python llm_labels/prepare_sample.py --n-pool 500 --n-test 500 --outdir data_pilot
-   python llm_labels/label_with_llm.py --data data_pilot/train_pool.parquet --model llama3.1:8b --prompt definition --limit 200
-   python llm_labels/compare_labels.py --data data_pilot/train_pool.parquet
-   ```
-3. Check `llm_labels/outputs/` and `llm_labels/results/label_agreement.md`:
-   - **Parse status:** almost all replies should be `digit`. Read the `unparsed` ones by hand.
-   - **Speed:** the script prints labels per second. Use it to estimate the full run.
+## Trying it
 
-## Full run
+You need [Ollama](https://ollama.com) and one model, e.g. `ollama pull llama3.1:8b`. Then, from the repo folder:
 
 ```
-python llm_labels/prepare_sample.py
-python llm_labels/label_with_llm.py --model llama3.1:8b --prompt definition
-python llm_labels/label_with_llm.py --model llama3.1:8b --prompt plain
-python llm_labels/label_with_llm.py --model qwen2.5:7b  --prompt definition
-python llm_labels/label_with_llm.py --model mistral:7b  --prompt definition
-python llm_labels/compare_labels.py
+pip install -r requirements.txt
+python llm_labels/prepare_sample.py --n-pool 500 --n-test 500 --outdir data_pilot
+python llm_labels/label_with_llm.py --data data_pilot/train_pool.parquet --model llama3.1:8b --limit 200
+python llm_labels/compare_labels.py --data data_pilot/train_pool.parquet
 ```
 
-Each run can be stopped and restarted: rows already labelled are skipped. Comment IDs come from the original dataset, so pilot labels are reused in the full run.
+The labels go to `llm_labels/outputs/` and the comparison to `llm_labels/results/label_agreement.md`. On a small test like this it is worth reading the replies the script could not parse, and noting the speed, before starting a full run.
 
-## Design notes
+For the full run, drop the size options and repeat the labelling step for each model and prompt, for example `--model qwen2.5:7b` or `--prompt plain`.
 
-- **Temperature 0** and a fixed seed for every model; output capped at 8 tokens, so all models run under the same settings.
-- **The toxicity definition** in the `definition` prompt is the one used to collect the CivilComments human labels.
-- **The test set is never LLM-labelled.** All models are evaluated on human labels. Human labels are not perfect truth; this is noted as a limitation.
-- **Identity groups:** male, female, LGBTQ, christian, muslim, other religions, black, white. Groups with fewer than 30 human-negative comments are flagged as `small_n`.
+## Notes
 
-## Data
+- All models run at temperature 0 with the same settings.
+- There are two prompts: a plain "is this toxic?" and one that adds the toxicity definition used when the human labels were collected.
+- The test set is never labelled by an LLM; every model is evaluated on human labels. Human labels are not perfect either, which I will treat as a limitation.
+- Groups: male, female, LGBTQ, christian, muslim, other religions, black, white.
 
-CivilComments-WILDS (Borkan et al., 2019; Koh et al., 2021), via the Hugging Face mirror `pietrolesci/civilcomments-wilds`. The data contain offensive language.
+Data: CivilComments-WILDS (Borkan et al., 2019; Koh et al., 2021) from the Hugging Face mirror `pietrolesci/civilcomments-wilds`. It contains offensive language.
